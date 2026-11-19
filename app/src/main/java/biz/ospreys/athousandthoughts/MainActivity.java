@@ -130,6 +130,11 @@ public class MainActivity extends AppCompatActivity {
         startActivity(i);
     }
 
+    private void openTagManager() {
+        Intent i = new Intent(this, TagEditorActivity.class);
+        startActivity(i);
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.menu_main, menu);
@@ -139,7 +144,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == R.id.action_manage_tags) {
-            Toast.makeText(this, "Tag management coming soon", Toast.LENGTH_SHORT).show();
+            openTagManager();
             return true;
         }
         return super.onOptionsItemSelected(item);
