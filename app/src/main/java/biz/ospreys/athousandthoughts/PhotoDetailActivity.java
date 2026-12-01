@@ -15,9 +15,12 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class PhotoDetailActivity extends AppCompatActivity {
     public static final String EXTRA_URI = "extra_photo_uri";
@@ -26,6 +29,13 @@ public class PhotoDetailActivity extends AppCompatActivity {
     private ChipGroup tagGroup;
     private AutoCompleteTextView tagInput;
     private TextView noTags;
+
+    private GalleryDatabase database;
+    private final List<Tag> currentPhotoTags = new ArrayList<>();
+    private final List<Tag> allSystemTags = new ArrayList<>();
+
+    private static final ExecutorService DATABASE_EXECUTOR =
+            Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,6 +50,8 @@ public class PhotoDetailActivity extends AppCompatActivity {
 
         Glide.with(this).load(Uri.parse(uri)).into((ImageView) findViewById(R.id.photo));
 
+        database = GalleryDatabase.getDatabase(this);
+
         tagGroup = findViewById(R.id.tagGroup);
         tagInput = findViewById(R.id.tagInput);
         noTags = findViewById(R.id.noTags);
@@ -53,36 +65,68 @@ public class PhotoDetailActivity extends AppCompatActivity {
             finish();
         });
 
-        renderTags();
+        database.photoDao().getTagsForPhoto(uri).observe(this, tags -> {
+            currentPhotoTags.clear();
+            if (tags != null) {
+                currentPhotoTags.addAll(tags);
+            }
+            renderTagsAndSuggestions();
+        });
+
+        database.tagDao().getAllTags().observe(this, tags -> {
+            allSystemTags.clear();
+            if (tags != null) {
+                allSystemTags.addAll(tags);
+            }
+            renderTagsAndSuggestions();
+        });
     }
 
     private void addTagFromInput() {
         String tag = tagInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         if (tag.isEmpty()) return;
-        PhotoStore.addTag(uri, tag);
         tagInput.setText("");
         tagInput.dismissDropDown();
-        renderTags();
+
+        DATABASE_EXECUTOR.execute(() ->
+                database.runInTransaction(() -> {
+                    TagDao tagDao = database.tagDao();
+                    tagDao.insertTagIfAbsent(new Tag(tag));
+                    Long tagId = tagDao.findTagIdByName(tag);
+                    if (tagId != null) {
+                        database.photoDao().addTagToPhoto(new PhotoTag(uri, tagId));
+                    }
+                })
+        );
     }
 
-    private void renderTags() {
-        tagGroup.removeAllViews();
-        Set<String> tags = PhotoStore.getTags(uri);
-        noTags.setVisibility(tags.isEmpty() ? View.VISIBLE : View.GONE);
+    private void removeTag(String tagName) {
+        DATABASE_EXECUTOR.execute(() ->
+                database.photoDao().removeTagFromPhotoByName(uri, tagName)
+        );
+    }
 
-        for (String t : tags) {
+    private void renderTagsAndSuggestions() {
+        tagGroup.removeAllViews();
+        noTags.setVisibility(currentPhotoTags.isEmpty() ? View.VISIBLE : View.GONE);
+
+        Set<String> photoTagNames = new HashSet<>();
+        for (Tag tag : currentPhotoTags) {
+            String tagName = tag.getName();
+            photoTagNames.add(tagName);
             Chip chip = new Chip(this);
-            chip.setText(t);
+            chip.setText(tagName);
             chip.setCloseIconVisible(true);
-            chip.setOnCloseIconClickListener(v -> {
-                PhotoStore.removeTag(uri, t);
-                renderTags();
-            });
+            chip.setOnCloseIconClickListener(v -> removeTag(tagName));
             tagGroup.addView(chip);
         }
 
-        List<String> suggestions = new ArrayList<>(PhotoStore.getAllTags());
-        suggestions.removeAll(tags);
+        List<String> suggestions = new ArrayList<>();
+        for (Tag tag : allSystemTags) {
+            if (!photoTagNames.contains(tag.getName())) {
+                suggestions.add(tag.getName());
+            }
+        }
         tagInput.setAdapter(new ArrayAdapter<>(
                 this, android.R.layout.simple_dropdown_item_1line, suggestions));
     }

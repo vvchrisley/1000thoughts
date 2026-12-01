@@ -2,6 +2,10 @@ package biz.ospreys.athousandthoughts;
 
 import java.util.*;
 
+/**
+ * @deprecated Deprecated in favor of persistent Room database storage via {@link GalleryDatabase}.
+ */
+@Deprecated
 public final class PhotoStore {
     private PhotoStore() {}
     private static final Map<String, Set<String>> photos = new LinkedHashMap<>(); // uri -> tags

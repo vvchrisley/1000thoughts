@@ -10,22 +10,24 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.LiveData;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -34,21 +36,32 @@ public class MainActivity extends AppCompatActivity {
     private View tagScroll;
     private TextView emptyMessage, countText;
     private final Set<String> selectedTags = new LinkedHashSet<>();
+    private final List<String> allTagNames = new ArrayList<>();
     private String tagQuery = "";
+    private int totalPhotoCount = 0;
+
+    private GalleryDatabase database;
+    private LiveData<List<Photo>> currentPhotosLiveData;
+
+    private static final ExecutorService DATABASE_EXECUTOR =
+            Executors.newSingleThreadExecutor();
 
     private final ActivityResultLauncher<String[]> pickPhotos = registerForActivityResult(
             new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (uris == null || uris.isEmpty()) return;
-                List<String> chosen = new ArrayList<>();
+                List<Photo> photosToInsert = new ArrayList<>();
                 for (Uri u : uris) {
                     try {
                         getContentResolver().takePersistableUriPermission(
                                 u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        chosen.add(u.toString());
+                        photosToInsert.add(new Photo(u.toString()));
                     } catch (SecurityException ignored) { }
                 }
-                PhotoStore.addPhotos(chosen);   // TODO: Temporary photo storage. Switch to Room once added
-                refreshAll();
+                if (!photosToInsert.isEmpty()) {
+                    DATABASE_EXECUTOR.execute(() ->
+                            database.photoDao().insertPhotos(photosToInsert)
+                    );
+                }
             });
 
     @Override
@@ -56,6 +69,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         setSupportActionBar(findViewById(R.id.toolbar));
+
+        database = GalleryDatabase.getDatabase(this);
 
         countText = findViewById(R.id.countText);
         emptyMessage = findViewById(R.id.emptyMessage);
@@ -79,36 +94,63 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        database.tagDao().getAllTags().observe(this, tags -> {
+            allTagNames.clear();
+            if (tags != null) {
+                for (Tag tag : tags) {
+                    allTagNames.add(tag.getName());
+                }
+            }
+            selectedTags.retainAll(allTagNames);
+            rebuildChips();
+            updatePhotosObservation();
+        });
+
+        database.photoDao().getPhotoCountLiveData().observe(this, count -> {
+            totalPhotoCount = count != null ? count : 0;
+            updateEmptyState(adapter.getItemCount());
+        });
+
+        updatePhotosObservation();
     }
 
-    @Override
-    protected void onResume() {            // pick up tags added on the detail screen
-        super.onResume();
-        refreshAll();
+    private void updatePhotosObservation() {
+        if (currentPhotosLiveData != null) {
+            currentPhotosLiveData.removeObservers(this);
+        }
+
+        if (selectedTags.isEmpty()) {
+            currentPhotosLiveData = database.photoDao().getAllPhotos();
+        } else {
+            currentPhotosLiveData = database.photoDao().getPhotosForTags(
+                    new ArrayList<>(selectedTags), selectedTags.size());
+        }
+
+        currentPhotosLiveData.observe(this, photos -> {
+            List<String> uris = new ArrayList<>();
+            if (photos != null) {
+                for (Photo photo : photos) {
+                    uris.add(photo.getUri());
+                }
+            }
+            adapter.submitList(uris);
+            countText.setText(uris.size() + (uris.size() == 1 ? " photo" : " photos"));
+            updateEmptyState(uris.size());
+        });
     }
 
-    private void refreshAll() {
-        selectedTags.retainAll(PhotoStore.getAllTags());  // drop filters whose tag no longer exists
-        rebuildChips();
-        refreshGrid();
-    }
-
-    private void refreshGrid() {
-        List<String> uris = PhotoStore.getUris(selectedTags);
-        adapter.submitList(uris);
-        countText.setText(uris.size() + (uris.size() == 1 ? " photo" : " photos"));
-
-        if (PhotoStore.count() == 0) {
+    private void updateEmptyState(int visiblePhotoCount) {
+        if (totalPhotoCount == 0) {
             emptyMessage.setText("No photos yet. Tap \"Add photos\" to choose some.");
-        } else if (uris.isEmpty()) {
+        } else if (visiblePhotoCount == 0) {
             emptyMessage.setText("No photos have all of the selected tags.");
         }
-        emptyMessage.setVisibility(uris.isEmpty() ? View.VISIBLE : View.GONE);
+        emptyMessage.setVisibility(visiblePhotoCount == 0 ? View.VISIBLE : View.GONE);
     }
 
     private void rebuildChips() {
         tagChips.removeAllViews();
-        for (String tag : PhotoStore.getAllTags()) {
+        for (String tag : allTagNames) {
             boolean selected = selectedTags.contains(tag);
             if (!selected && !tag.contains(tagQuery)) continue;   // search narrows the list
             Chip chip = new Chip(this);
@@ -117,7 +159,7 @@ public class MainActivity extends AppCompatActivity {
             chip.setChecked(selected);
             chip.setOnCheckedChangeListener((b, checked) -> {
                 if (checked) selectedTags.add(tag); else selectedTags.remove(tag);
-                refreshGrid();
+                updatePhotosObservation();
             });
             tagChips.addView(chip);
         }
