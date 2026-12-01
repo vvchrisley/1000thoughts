@@ -1,6 +1,5 @@
 package biz.ospreys.athousandthoughts;
 
-import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.EditText;
@@ -11,28 +10,23 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.lifecycle.LiveData;
-import androidx.lifecycle.Observer;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class TagEditorActivity extends AppCompatActivity {
 
-
-
     private EditText tagNameInput;
     private EditText tagNameOutput;
-
     private TextView tagList;
 
     private GalleryDatabase database;
     private TagDao tagDao;
-    private LiveData<List<Tag>> observedTags;
+    private final List<Tag> latestTags = new ArrayList<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-
-
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,106 +48,108 @@ public class TagEditorActivity extends AppCompatActivity {
 
         database = GalleryDatabase.getDatabase(this);
         tagDao = database.tagDao();
-        observedTags = tagDao.getAllTags();
 
-
-        //observedTags.observe(this, tags -> updateTagView(tags));
-        observedTags.observe(this, this::updateTagView);
+        tagDao.getAllTags().observe(this, tags -> {
+            latestTags.clear();
+            if (tags != null) {
+                latestTags.addAll(tags);
+            }
+            updateTagView(latestTags);
+        });
 
         addTagButton.setOnClickListener(view -> {
-
-            String potTag = tagNameInput.getText().toString().toLowerCase();
+            String potTag = tagNameInput.getText().toString().trim().toLowerCase(Locale.ROOT);
             if (potTag.isEmpty()) {
-                tagNameInput.setText(R.string.tag_name_hint);
+                tagNameInput.setError(getString(R.string.tag_name_required));
                 return;
             }
 
-            List<Tag> currentTags;
-            currentTags = (observedTags != null) ? observedTags.getValue() : null;
-            if (currentTags != null) {;
-                for (Tag tag : currentTags) {
-                    if (tag.getName().equals(potTag)) {
-                        tagNameInput.setText(R.string.dup_tag);
-                        return;
-                    }
+            for (Tag tag : latestTags) {
+                if (tag.getName().equalsIgnoreCase(potTag)) {
+                    tagNameInput.setError(getString(R.string.dup_tag));
+                    return;
                 }
             }
 
-            Tag temp = new Tag(potTag);
-            executor.execute(() -> tagDao.insertTag(temp));
-
+            executor.execute(() -> tagDao.insertTagIfAbsent(new Tag(potTag)));
             tagNameInput.setText("");
-            observedTags.observe(this, this::updateTagView);
         });
 
         editTagButton.setOnClickListener(view -> {
+            String potTag = tagNameInput.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String newPotTag = tagNameOutput.getText().toString().trim().toLowerCase(Locale.ROOT);
 
-            String potTag = tagNameInput.getText().toString().toLowerCase();
-            String newPotTag = tagNameOutput.getText().toString().toLowerCase();
             if (potTag.isEmpty()) {
-                tagNameInput.setText(R.string.tag_name_hint);
+                tagNameInput.setError(getString(R.string.tag_name_required));
                 return;
-            } else if (newPotTag.isEmpty()) {
-                tagNameOutput.setText(R.string.tag_name_hint);
+            }
+            if (newPotTag.isEmpty()) {
+                tagNameOutput.setError(getString(R.string.tag_name_required));
                 return;
             }
 
-
-            List<Tag> currentTags = (observedTags != null) ? observedTags.getValue() : null;
-            if (currentTags == null || currentTags.isEmpty()) {
-                tagList.setText(R.string.no_tags_yet);
-                return;
-            }
-
-            for (Tag tag : currentTags) {
-                if (tag.getName().equals(potTag)) {
-                    tag.setName(newPotTag);
-                    executor.execute(() -> tagDao.updateTag(tag));
+            Tag tagToEdit = null;
+            for (Tag tag : latestTags) {
+                if (tag.getName().equalsIgnoreCase(potTag)) {
+                    tagToEdit = tag;
+                    break;
                 }
             }
+
+            if (tagToEdit == null) {
+                tagNameInput.setError(getString(R.string.tag_not_found));
+                return;
+            }
+
+            for (Tag tag : latestTags) {
+                if (tag.getName().equalsIgnoreCase(newPotTag) && tag.getId() != tagToEdit.getId()) {
+                    tagNameOutput.setError(getString(R.string.dup_tag));
+                    return;
+                }
+            }
+
+            final Tag targetTag = tagToEdit;
+            executor.execute(() -> {
+                targetTag.setName(newPotTag);
+                tagDao.updateTag(targetTag);
+            });
 
             tagNameInput.setText("");
             tagNameOutput.setText("");
-
         });
 
-
-
-
         removeTagButton.setOnClickListener(view -> {
-            String potTag = tagNameInput.getText().toString().toLowerCase();
+            String potTag = tagNameInput.getText().toString().trim().toLowerCase(Locale.ROOT);
 
             if (potTag.isEmpty()) {
-                tagNameInput.setText(R.string.tag_name_hint);
+                tagNameInput.setError(getString(R.string.tag_name_required));
                 return;
             }
 
-            List<Tag> currentTags = (observedTags != null) ? observedTags.getValue() : null;
-            if (currentTags == null || currentTags.isEmpty()) {
-                tagList.setText(R.string.no_tags_yet);
-                return;
-            }
-
-            for (Tag tag : currentTags) {
-                if (tag.getName().equals(potTag)) {
-                    executor.execute(() -> tagDao.deleteTag(tag));
+            Tag tagToRemove = null;
+            for (Tag tag : latestTags) {
+                if (tag.getName().equalsIgnoreCase(potTag)) {
+                    tagToRemove = tag;
+                    break;
                 }
             }
 
-            tagNameInput.setText("");
+            if (tagToRemove == null) {
+                tagNameInput.setError(getString(R.string.tag_not_found));
+                return;
+            }
 
+            final Tag targetTag = tagToRemove;
+            executor.execute(() -> tagDao.deleteTag(targetTag));
+
+            tagNameInput.setText("");
         });
 
         Button backButton = findViewById(R.id.backButton);
-        backButton.setOnClickListener(view ->
-                startActivity(new Intent(this, MainActivity.class))
-        );
+        backButton.setOnClickListener(view -> finish());
+    }
 
-    }//end onCreate
-
-
-    void updateTagView(List<Tag> tags){
-
+    private void updateTagView(List<Tag> tags) {
         if (tags == null || tags.isEmpty()) {
             tagList.setText(R.string.no_tags_yet);
             return;
@@ -167,9 +163,5 @@ public class TagEditorActivity extends AppCompatActivity {
             result.append(tag.getName());
         }
         tagList.setText(result.toString());
-
     }
-
-
-
 }

@@ -13,6 +13,7 @@
     <string name="open_image_test">Add image to database</string>
     <string name="open_tag_test">Assign tag to image</string>
     <string name="dup_tag">Tag already exists</string>
+    <string name="tag_not_found">Tag not found</string>
     <string name="back">Back</string>
     <string name="pick_photo">Choose photo</string>
     <string name="photo_picker_prompt">Choose a photo to preview and save its URI.</string>
