@@ -4,8 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/tag_setting_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#9fc1f5">
+    android:layout_height="match_parent">
 
     <EditText
         android:id="@+id/newTagText"
@@ -33,18 +32,25 @@
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.805" />
 
-    <EditText
-        android:id="@+id/tagText"
-        android:layout_width="340dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="32dp"
-        android:ems="10"
-        android:hint="@string/tag_name_hint"
+    <AutoCompleteTextView
+        android:id="@+id/tagTextAuto"
+        android:layout_width="346dp"
+        android:layout_height="60dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_input"
+        android:hint="@string/add_a_tag"
+        android:imeOptions="actionDone"
+        android:importantForAutofill="no"
         android:inputType="text"
+        android:maxLength="30"
+        android:maxLines="1"
+        android:paddingHorizontal="14dp"
         app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHorizontal_bias="0.444"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_bias="0.137" />
+        app:layout_constraintVertical_bias="0.13" />
 
     <Button
         android:id="@+id/createTagButton"
@@ -57,7 +63,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.323"
-        android:backgroundTint="#525861"/>
+        />
 
     <Button
         android:id="@+id/editTagButton"
@@ -70,7 +76,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.322"
-        android:backgroundTint="#525861"/>
+        />
 
     <Button
         android:id="@+id/backButton"
@@ -83,7 +89,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.024"
-        android:backgroundTint="#525861"/>
+        />
 
     <Button
         android:id="@+id/removeTagButton"
@@ -96,6 +102,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.32"
-        android:backgroundTint="#525861"/>
+        />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
