@@ -14,6 +14,7 @@ import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
 import androidx.lifecycle.LiveData;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -21,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
     private final List<String> allTagNames = new ArrayList<>();
     private String tagQuery = "";
     private int totalPhotoCount = 0;
+    private boolean isPickerMode = false;
 
     private GalleryDatabase database;
     private LiveData<List<Photo>> currentPhotosLiveData;
@@ -70,6 +73,13 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         setSupportActionBar(findViewById(R.id.toolbar));
 
+        String action = getIntent() != null ? getIntent().getAction() : null;
+        isPickerMode = Intent.ACTION_GET_CONTENT.equals(action) || Intent.ACTION_PICK.equals(action);
+
+        if (isPickerMode && getSupportActionBar() != null) {
+            getSupportActionBar().setSubtitle("Select a photo");
+        }
+
         database = GalleryDatabase.getDatabase(this);
 
         countText = findViewById(R.id.countText);
@@ -78,7 +88,7 @@ public class MainActivity extends AppCompatActivity {
         tagScroll = findViewById(R.id.tagScroll);
 
         RecyclerView recycler = findViewById(R.id.recycler);
-        adapter = new PhotoAdapter(this::openDetail);
+        adapter = new PhotoAdapter(this::onPhotoClick);
         recycler.setLayoutManager(new GridLayoutManager(this, 3));
         recycler.setAdapter(adapter);
 
@@ -164,6 +174,31 @@ public class MainActivity extends AppCompatActivity {
             tagChips.addView(chip);
         }
         tagScroll.setVisibility(tagChips.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private void onPhotoClick(String uri) {
+        if (isPickerMode) {
+            Uri uriObj = Uri.parse(uri);
+            Uri resultUri;
+            if ("file".equals(uriObj.getScheme()) && uriObj.getPath() != null) {
+                File file = new File(uriObj.getPath());
+                try {
+                    resultUri = FileProvider.getUriForFile(
+                            this, getPackageName() + ".fileprovider", file);
+                } catch (Exception ignored) {
+                    resultUri = uriObj;
+                }
+            } else {
+                resultUri = uriObj;
+            }
+            Intent resultIntent = new Intent();
+            resultIntent.setData(resultUri);
+            resultIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            setResult(RESULT_OK, resultIntent);
+            finish();
+        } else {
+            openDetail(uri);
+        }
     }
 
     private void openDetail(String uri) {
